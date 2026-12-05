@@ -21,3 +21,8 @@ spring:
     baseline-on-migrate: true
     # Le indicamos a Flyway que en producción use los scripts de PostgreSQL
     locations: classpath:db/migration/postgres
+
+# Configuración de JWT (producción en Render)
+jwt:
+  secret: ${JWT_SECRET}
+  expiration: ${JWT_EXPIRATION:86400000}

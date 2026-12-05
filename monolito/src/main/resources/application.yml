@@ -31,3 +31,8 @@ spring:
 springdoc:
   api-docs:
     path: /v3/api-docs
+
+# Configuración de JWT (desarrollo local)
+jwt:
+  secret: "4c8a1f9e3b7d2065a4f8c1e9d3b752069a4e8c1f7d3b5026a9e4c8f1d7b35024"
+  expiration: 86400000 # 24 horas en milisegundos
