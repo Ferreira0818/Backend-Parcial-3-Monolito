@@ -2,9 +2,12 @@ package com.poe.monolito.service;
 
 import com.poe.monolito.dto.*;
 import com.poe.monolito.entity.Cart;
+import com.poe.monolito.entity.PaymentMethod;
 import com.poe.monolito.entity.User;
+import com.poe.monolito.entity.enums.PaymentProvider;
 import com.poe.monolito.entity.enums.Role;
 import com.poe.monolito.repository.CartRepository;
+import com.poe.monolito.repository.PaymentMethodRepository;
 import com.poe.monolito.repository.UserRepository;
 import com.poe.monolito.security.JwtService;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +23,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final CartRepository cartRepository; // Vincularemos el carrito al registrar
+    private final PaymentMethodRepository paymentMethodRepository; // Método PayPal por defecto al registrar
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
@@ -45,6 +49,17 @@ public class UserService {
                 .user(savedUser)
                 .build();
         cartRepository.save(cart);
+
+        // 3. Crear método de pago PAYPAL por defecto
+        PaymentMethod defaultMethod = PaymentMethod.builder()
+                .user(savedUser)
+                .provider(PaymentProvider.PAYPAL)
+                .alias("PayPal Principal")
+                .accountLabel(savedUser.getEmail())
+                .isDefault(true)
+                .active(true)
+                .build();
+        paymentMethodRepository.save(defaultMethod);
 
         return mapToAuthResponseWithToken(savedUser);
     }
