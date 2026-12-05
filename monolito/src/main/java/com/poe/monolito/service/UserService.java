@@ -6,6 +6,7 @@ import com.poe.monolito.entity.User;
 import com.poe.monolito.entity.enums.Role;
 import com.poe.monolito.repository.CartRepository;
 import com.poe.monolito.repository.UserRepository;
+import com.poe.monolito.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final CartRepository cartRepository; // Vincularemos el carrito al registrar
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
@@ -44,7 +46,7 @@ public class UserService {
                 .build();
         cartRepository.save(cart);
 
-        return mapToAuthResponse(savedUser);
+        return mapToAuthResponseWithToken(savedUser);
     }
 
     @Transactional(readOnly = true)
@@ -57,7 +59,7 @@ public class UserService {
             throw new IllegalArgumentException("Credenciales inválidas");
         }
 
-        return mapToAuthResponse(user);
+        return mapToAuthResponseWithToken(user);
     }
 
     @Transactional
@@ -131,5 +133,15 @@ public class UserService {
 
     private AuthResponse mapToAuthResponse(User user) {
         return new AuthResponse(user.getId(), user.getName(), user.getEmail(), user.getRole());
+    }
+
+    private AuthResponse mapToAuthResponseWithToken(User user) {
+        return new AuthResponse(
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getRole(),
+                jwtService.generateToken(user)
+        );
     }
 }
