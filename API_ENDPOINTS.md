@@ -10,9 +10,11 @@ Documentación técnica de todos los endpoints REST de la API (`monolito`), opti
 - **Base URL producción:** definida dinámicamente mediante la variable de entorno `PORT` (default `8080`).
 - **Content-Type:** `application/json` (los endpoints `/api/v2/products` devuelven JSON enriquecido con hipermedios HATEOAS / HAL).
 - **Autenticación y seguridad:**
-  - CSRF deshabilitado.
-  - Según `SecurityConfig`, todas las rutas están configuradas con `anyRequest().permitAll()`, por lo que **no se exige token JWT ni sesión** en los headers HTTP.
-  - Las operaciones asociadas a un usuario reciben `{userId}` directamente en el path (obtenido previamente desde `POST /api/v1/auth/register` o `POST /api/v1/auth/login`).
+  - CSRF deshabilitado y política `STATELESS` (`SessionCreationPolicy.STATELESS`).
+  - Autenticación mediante **JWT (`Authorization: Bearer <token>`)** obtenido desde `POST /api/v1/auth/login` o `POST /api/v1/auth/register`.
+  - **Rutas públicas (`permitAll`):** `GET /api/v1/health`, `/api/v1/auth/**`, `GET /api/v1/products/**`, `GET /api/v2/products/**`, `POST /api/v1/contact`, `/v3/api-docs/**`, `/swagger-ui/**`.
+  - **Rutas exclusivas `ROLE_ADMIN`:** `GET /api/v1/users`, `DELETE /api/v1/users/**`, `POST/PUT/PATCH/DELETE /api/v1/products/**`, `GET /api/v1/orders`, `PATCH /api/v1/orders/**`, `GET/PATCH/DELETE /api/v1/contact/**`.
+  - **Rutas autenticadas (`ROLE_USER` o `ROLE_ADMIN`):** perfil propio (`/api/v1/users/{userId}/**`), carrito (`/api/v1/cart/**`), checkout e historial (`/api/v1/orders/checkout/{userId}`, `/api/v1/orders/user/{userId}`, `/api/v1/orders/{orderNumber}`), métodos de pago (`/api/v1/payment-methods/**`) y pagos (`/api/v1/payments/**`).
 - **CORS habilitado para:** `http://localhost:5173`, `http://localhost:3000`, `https://*.vercel.app`, `https://*.onrender.com`, `https://*.netlify.app` (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, `allowCredentials: true`).
 - **Formato de errores (`400 Bad Request`):**
   - Error de regla de negocio (`IllegalArgumentException`):
@@ -38,6 +40,8 @@ Documentación técnica de todos los endpoints REST de la API (`monolito`), opti
 | `Role` | `ROLE_USER`, `ROLE_ADMIN` | Rol del usuario en `AuthResponse` |
 | `OrderStatus` | `PENDING`, `COMPLETED`, `CANCELLED` | Estado de la orden en `OrderResponse` y actualización de estado |
 | `MessageStatus` | `UNREAD`, `IN_REVIEW`, `RESOLVED` | Estado del ticket de soporte en `ContactResponse` y filtro/actualización |
+| `PaymentProvider` | `PAYPAL` | Proveedor de pago simulado (`https://www.paypal.com/signin`) |
+| `PaymentStatus` | `PENDING`, `COMPLETED`, `FAILED` | Estado del pago en `PaymentResponse` |
 
 ---
 
@@ -49,9 +53,11 @@ Documentación técnica de todos los endpoints REST de la API (`monolito`), opti
   "id": 1,
   "name": "ExileName",
   "email": "exile@wraeclast.com",
-  "role": "ROLE_USER"
+  "role": "ROLE_USER",
+  "token": "eyJhbGciOiJIUzI1NiJ9..."
 }
 ```
+*(En endpoints de consulta/edición de perfil como `GET /api/v1/users/{userId}`, `token` retorna `null`.)*
 
 ### `ProductResponse`
 ```json
@@ -158,6 +164,13 @@ Documentación técnica de todos los endpoints REST de la API (`monolito`), opti
 | Contact | `GET` | `/api/v1/contact` | Listar mensajes (filtro opcional) | `200` |
 | Contact | `GET` | `/api/v1/contact/{id}` | Ver detalle de mensaje | `200` |
 | Contact | `PATCH` | `/api/v1/contact/{id}/status` | Cambiar estado de ticket (Admin) | `200` |
+| Payment Methods | `GET` | `/api/v1/payment-methods/user/{userId}` | Listar métodos de pago activos | `200` |
+| Payment Methods | `POST` | `/api/v1/payment-methods/user/{userId}` | Guardar nuevo método de pago (`PAYPAL`) | `201` |
+| Payment Methods | `PATCH` | `/api/v1/payment-methods/user/{userId}/{methodId}/default` | Marcar método como predeterminado | `200` |
+| Payment Methods | `DELETE` | `/api/v1/payment-methods/user/{userId}/{methodId}` | Eliminar método (soft-delete) | `200` |
+| Payments | `POST` | `/api/v1/payments/initiate` | Iniciar pago simulado (devuelve `redirectUrl`) | `201` |
+| Payments | `PATCH` | `/api/v1/payments/{paymentId}/complete` | Confirmar pago y completar orden | `200` |
+| Payments | `GET` | `/api/v1/payments/order/{orderId}` | Consultar último pago de una orden | `200` |
 
 ---
 
@@ -380,3 +393,71 @@ Documentación técnica de todos los endpoints REST de la API (`monolito`), opti
 - **Request Body (`UpdateMessageStatusRequest`):**
   - `status` (`MessageStatus`: `UNREAD` | `IN_REVIEW` | `RESOLVED`, obligatorio, `@NotNull`)
 - **Respuesta `200 OK`:** `ContactResponse`
+
+---
+
+### 5.9 Métodos de Pago (`/api/v1/payment-methods`)
+
+*(Al registrarse, todo usuario recibe automáticamente un método `PAYPAL` predeterminado).*
+
+#### `GET /api/v1/payment-methods/user/{userId}`
+- **Path Params:** `userId` (`Long`)
+- **Respuesta `200 OK`:** `PaymentMethodResponse[]`
+
+#### `POST /api/v1/payment-methods/user/{userId}`
+- **Path Params:** `userId` (`Long`)
+- **Request Body (`PaymentMethodRequest`):**
+  - `alias` (`string`, obligatorio, `@NotBlank`, máx. `80`)
+  - `accountLabel` (`string`, obligatorio, `@NotBlank`, máx. `120`)
+  - `isDefault` (`boolean`, opcional)
+- **Respuesta `201 Created`:** `PaymentMethodResponse`
+
+#### `PATCH /api/v1/payment-methods/user/{userId}/{methodId}/default`
+- **Path Params:** `userId` (`Long`), `methodId` (`Long`)
+- **Respuesta `200 OK`:** `PaymentMethodResponse`
+
+#### `DELETE /api/v1/payment-methods/user/{userId}/{methodId}`
+- **Path Params:** `userId` (`Long`), `methodId` (`Long`)
+- **Descripción:** Desactiva el método de pago (`active = false`, soft-delete).
+- **Respuesta `200 OK`:**
+  ```json
+  {
+    "message": "Método de pago eliminado correctamente"
+  }
+  ```
+
+---
+
+### 5.10 Pagos Simulados (`/api/v1/payments`)
+
+#### `POST /api/v1/payments/initiate`
+- **Descripción:** Crea un registro de pago en estado `PENDING` para una orden `PENDING` y devuelve la URL de redirección del proveedor (`https://www.paypal.com/signin`).
+- **Request Body (`InitiatePaymentRequest`):**
+  - `userId` (`Long`, obligatorio)
+  - `orderId` (`Long`, obligatorio)
+  - `paymentMethodId` (`Long`, opcional; si se omite usa el método predeterminado del usuario)
+- **Respuesta `201 Created`:** `PaymentResponse`
+  ```json
+  {
+    "id": 1,
+    "orderId": 10,
+    "orderNumber": "ORD-2026-A1B2C3",
+    "userId": 1,
+    "paymentMethodId": 1,
+    "provider": "PAYPAL",
+    "amount": 3.00,
+    "status": "PENDING",
+    "redirectUrl": "https://www.paypal.com/signin",
+    "createdAt": "2026-12-05T19:45:00",
+    "completedAt": null
+  }
+  ```
+
+#### `PATCH /api/v1/payments/{paymentId}/complete`
+- **Path Params:** `paymentId` (`Long`)
+- **Descripción:** Marca el pago como `COMPLETED` (idempotente) y actualiza la orden asociada a `OrderStatus.COMPLETED`. Pensado para invocarse desde el frontend al detectar el cierre de la pestaña simulada de PayPal.
+- **Respuesta `200 OK`:** `PaymentResponse`
+
+#### `GET /api/v1/payments/order/{orderId}`
+- **Path Params:** `orderId` (`Long`)
+- **Respuesta `200 OK`:** `PaymentResponse`

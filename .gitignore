@@ -35,3 +35,6 @@ Thumbs.db
 # Variables de entorno y secretos locales
 .env
 *.local
+
+# Documentación interna local
+JWT_FLUJO_Y_CONSUMO.md
